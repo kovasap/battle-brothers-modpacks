@@ -15,6 +15,7 @@ import fnmatch
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import time
@@ -22,6 +23,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import webbrowser
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -30,13 +32,41 @@ USER_AGENT = "battle-brothers-mod-updater/1.0"
 MANIFEST_FILENAME = ".mod-updater.json"
 ARCHIVE_EXTENSIONS = {".zip", ".7z", ".rar"}
 
+GIT_EXCLUDED_DIRS = {
+    "tests",
+    "test",
+    "docs",
+    "doc",
+    "unpacked",
+    "unpacked_brushes",
+    "__pycache__",
+}
+GIT_EXCLUDED_ROOT_FILE_PATTERNS = (
+    "readme*",
+    "license*",
+    "copying*",
+    "changelog*",
+    "makefile*",
+    "*.md",
+    "*.sublime-project",
+    "*.sublime-workspace",
+    "*.ps1",
+    "*.sh",
+    "*.bat",
+    "*.py",
+    "*.pl",
+)
+
 NEXUS_EXCLUDED_CATEGORY_IDS = {4, 6, 7}  # OLD_VERSION, DELETED, ARCHIVED
 NEXUS_EXCLUDED_CATEGORY_NAMES = {"OLD_VERSION", "ARCHIVED", "DELETED", "REMOVED"}
 
 GITHUB_URL_RE = re.compile(
     r"^https?://(?:www\.)?github\.com/"
     r"(?P<owner>[^/]+)/(?P<repo>[^/?#]+?)(?:\.git)?"
-    r"(?:/releases(?:/(?:latest|tag/(?P<tag>[^/?#]+)))?)?"
+    r"(?:"
+    r"/releases(?:/(?:latest|tag/(?P<tag>[^/?#]+)))?"
+    r"|/tree/(?P<tree_ref>[^/?#]+)(?:/(?P<subpath>[^?#]+?))?"
+    r")?"
     r"/?(?:[?#].*)?$",
     re.IGNORECASE,
 )
@@ -84,7 +114,7 @@ class RemoteFile:
 
 @dataclass
 class ResolvedMod:
-    provider: str  # "github" | "nexus"
+    provider: str  # "github" | "github-git" | "nexus"
     label: str
     version: str
     files: list[RemoteFile]
@@ -94,6 +124,10 @@ class ResolvedMod:
     nexus_mod_id: str | None = None
     nexus_file_id: int | None = None
     manual_url: str | None = None
+    # Git-clone fallback metadata for GitHub repos without release assets
+    git_repo_url: str | None = None
+    git_ref: str | None = None
+    git_subpath: str | None = None
 
 
 def parse_mod_list_lines(
@@ -152,10 +186,22 @@ def parse_mod_url(url: str) -> tuple[str, dict[str, str | None]]:
         tag = m.group("tag")
         if tag is not None:
             tag = urllib.parse.unquote(tag)
+        tree_ref = m.group("tree_ref")
+        if tree_ref is not None:
+            tree_ref = urllib.parse.unquote(tree_ref)
+        subpath = m.group("subpath")
+        if subpath is not None:
+            subpath = urllib.parse.unquote(subpath).strip("/")
+            if not subpath:
+                subpath = None
+            elif any(part in {"", ".", ".."} for part in Path(subpath).parts):
+                raise ModUpdaterError(f"Invalid GitHub subpath in URL: {url}")
         return "github", {
             "owner": m.group("owner"),
             "repo": m.group("repo"),
             "tag": tag,
+            "tree_ref": tree_ref,
+            "subpath": subpath,
         }
 
     m = NEXUS_URL_RE.match(url.strip())
@@ -266,6 +312,164 @@ class HttpClient:
         return exc
 
 
+class GitClient:
+    """Thin git subprocess wrapper for repos without GitHub release assets."""
+
+    def __init__(self, timeout: float = 120.0) -> None:
+        self.timeout = timeout
+
+    def _run_git(self, args: list[str]) -> str:
+        env = os.environ.copy()
+        env["GIT_TERMINAL_PROMPT"] = "0"
+        try:
+            proc = subprocess.run(
+                ["git", *args],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=self.timeout,
+                env=env,
+            )
+        except FileNotFoundError as exc:
+            raise ModUpdaterError("git is required to clone repositories without releases.") from exc
+        except subprocess.TimeoutExpired as exc:
+            raise ModUpdaterError(f"git command timed out: git {' '.join(args)}") from exc
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout).strip() or f"exit code {proc.returncode}"
+            raise ModUpdaterError(f"git {' '.join(args[:2])} failed: {detail}")
+        return proc.stdout
+
+    def get_remote_commit(self, repo_url: str, ref: str | None = None) -> str:
+        """Resolve the latest commit SHA of a branch/tag or HEAD via git ls-remote."""
+        if ref:
+            out = self._run_git(
+                ["ls-remote", "--", repo_url, f"refs/heads/{ref}", f"refs/tags/{ref}^{{}}", f"refs/tags/{ref}", ref]
+            )
+            # Prefer peeled tag or branch match over unpeeled annotated tag
+            lines = [ln.split("\t", 1) for ln in out.splitlines() if "\t" in ln]
+            if not lines:
+                raise ModUpdaterError(f"Git ref {ref!r} not found in {repo_url}")
+            for sha, refname in lines:
+                if refname == f"refs/heads/{ref}" or refname == f"refs/tags/{ref}^{{}}":
+                    return sha.strip()
+            return lines[0][0].strip()
+
+        out = self._run_git(["ls-remote", "--", repo_url, "HEAD"])
+        for line in out.splitlines():
+            if "\t" in line:
+                return line.split("\t", 1)[0].strip()
+        raise ModUpdaterError(f"Could not determine HEAD commit for {repo_url}")
+
+    def clone_repo(self, repo_url: str, dest_dir: Path, ref: str | None = None) -> None:
+        cmd = ["clone", "--depth", "1"]
+        if ref:
+            cmd.extend(["--branch", ref])
+        cmd.extend(["--", repo_url, str(dest_dir)])
+        self._run_git(cmd)
+
+
+def parse_makefile_sources(source_dir: Path) -> list[Path] | None:
+    """If source_dir/Makefile declares 'SOURCES = ...', return those existing paths."""
+    makefile = source_dir / "Makefile"
+    if not makefile.is_file():
+        return None
+    try:
+        text = makefile.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+
+    for line in text.splitlines():
+        m = re.match(r"^\s*SOURCES\s*:?=\s*(.+)$", line)
+        if not m:
+            continue
+        raw_val = re.sub(r"#.*$", "", m.group(1)).strip()
+        if not raw_val or "$" in raw_val:
+            return None
+        resolved_root = source_dir.resolve()
+        paths: list[Path] = []
+        for token in raw_val.split():
+            candidate = (source_dir / token).resolve()
+            try:
+                candidate.relative_to(resolved_root)
+            except ValueError:
+                return None
+            if not candidate.exists():
+                return None
+            paths.append(candidate)
+        return paths if paths else None
+    return None
+
+
+def _is_excluded_root_file(name: str) -> bool:
+    low = name.lower()
+    return any(fnmatch.fnmatch(low, pat) for pat in GIT_EXCLUDED_ROOT_FILE_PATTERNS)
+
+
+def build_zip_from_directory(source_dir: Path, dest_path: Path) -> int:
+    """Package a cloned mod directory into a Battle Brothers zip archive atomically."""
+    if not source_dir.is_dir():
+        raise ModUpdaterError(f"Cloned mod directory not found: {source_dir}")
+
+    resolved_root = source_dir.resolve()
+    makefile_sources = parse_makefile_sources(source_dir)
+
+    files_to_pack: list[tuple[Path, str]] = []
+
+    def collect_path(p: Path) -> None:
+        if p.is_file():
+            rel = p.resolve().relative_to(resolved_root).as_posix()
+            files_to_pack.append((p, rel))
+        elif p.is_dir():
+            for root, dirs, filenames in os.walk(p):
+                dirs[:] = sorted(
+                    d for d in dirs if not d.startswith(".") and d.lower() != "__pycache__"
+                )
+                for fn in sorted(filenames):
+                    if fn.startswith("."):
+                        continue
+                    fp = Path(root) / fn
+                    rel = fp.resolve().relative_to(resolved_root).as_posix()
+                    files_to_pack.append((fp, rel))
+
+    if makefile_sources is not None:
+        for item in makefile_sources:
+            collect_path(item)
+    else:
+        for child in sorted(source_dir.iterdir(), key=lambda c: c.name):
+            if child.name.startswith("."):
+                continue
+            if child.is_dir():
+                if child.name.lower() in GIT_EXCLUDED_DIRS:
+                    continue
+                collect_path(child)
+            elif child.is_file():
+                if _is_excluded_root_file(child.name):
+                    continue
+                collect_path(child)
+
+    if not files_to_pack:
+        raise ModUpdaterError(f"No mod files found to package in {source_dir}")
+
+    files_to_pack.sort(key=lambda item: item[1])
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{dest_path.name}.",
+        suffix=".tmp",
+        dir=dest_path.parent,
+    )
+    os.close(fd)
+    tmp_path = Path(tmp_name)
+    try:
+        with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for file_path, arcname in files_to_pack:
+                zf.write(file_path, arcname=arcname)
+        os.replace(tmp_path, dest_path)
+        return dest_path.stat().st_size
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
 def _extract_error_message(exc: urllib.error.HTTPError) -> str:
     body = getattr(exc, "parsed_body", "") or ""
     if body:
@@ -278,6 +482,39 @@ def _extract_error_message(exc: urllib.error.HTTPError) -> str:
     return exc.reason or f"HTTP {exc.code}"
 
 
+def _versioned_asset_stem(name: str) -> str:
+    """Normalize version numbers in an asset filename so multiple versions group together."""
+    return re.sub(r"v?\d+(?:\.\d+)+", "<ver>", name.lower())
+
+
+def _asset_version_sort_key(asset: dict[str, Any]) -> tuple[tuple[int, ...], str, int]:
+    name = str(asset.get("name") or "")
+    nums = tuple(int(n) for n in re.findall(r"\d+", name))
+    updated = str(asset.get("updated_at") or "")
+    aid = int(asset.get("id") or 0)
+    return (nums, updated, aid)
+
+
+def _dedupe_versioned_assets(assets: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """If a single release attaches multiple versions of the same file, keep only the newest."""
+    groups: dict[str, list[dict[str, Any]]] = {}
+    order: list[str] = []
+    for a in assets:
+        stem = _versioned_asset_stem(str(a.get("name") or ""))
+        if stem not in groups:
+            groups[stem] = []
+            order.append(stem)
+        groups[stem].append(a)
+    result: list[dict[str, Any]] = []
+    for stem in order:
+        group = groups[stem]
+        if len(group) == 1:
+            result.append(group[0])
+        else:
+            result.append(max(group, key=_asset_version_sort_key))
+    return result
+
+
 def resolve_github_mod(
     client: HttpClient,
     owner: str,
@@ -286,7 +523,44 @@ def resolve_github_mod(
     pattern: str | None,
     github_token: str | None = None,
     include_prereleases: bool = False,
+    tree_ref: str | None = None,
+    subpath: str | None = None,
+    git_client: GitClient | None = None,
 ) -> ResolvedMod:
+    git = git_client if git_client is not None else GitClient()
+    notes: list[str] = []
+
+    def resolve_via_git(note: str | None = None) -> ResolvedMod:
+        if note:
+            notes.append(note)
+        repo_url = f"https://github.com/{owner}/{repo}.git"
+        ref = tree_ref or tag
+        commit_sha = git.get_remote_commit(repo_url, ref=ref)
+        short_sha = commit_sha[:7]
+        base_name = Path(subpath).name if subpath else repo
+        filename = sanitize_filename(f"{base_name}-{short_sha}.zip")
+        label = f"{owner}/{repo}/{subpath}" if subpath else f"{owner}/{repo}"
+        remote_file = RemoteFile(
+            filename=filename,
+            download_url=None,
+            remote_id=commit_sha,
+            size_bytes=None,
+            updated_at=commit_sha,
+        )
+        return ResolvedMod(
+            provider="github-git",
+            label=label,
+            version=f"git:{short_sha}",
+            files=[remote_file],
+            notes=notes,
+            git_repo_url=repo_url,
+            git_ref=ref,
+            git_subpath=subpath,
+        )
+
+    if tree_ref is not None:
+        return resolve_via_git()
+
     headers = {
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
@@ -294,7 +568,6 @@ def resolve_github_mod(
     if github_token:
         headers["Authorization"] = f"Bearer {github_token}"
 
-    notes: list[str] = []
     release: dict[str, Any] | None = None
     releases_cache: list[dict[str, Any]] | None = None
 
@@ -309,10 +582,10 @@ def resolve_github_mod(
         releases_cache = [rel for rel in releases if not rel.get("draft")]
         return releases_cache
 
-    def fetch_latest_published_release() -> dict[str, Any]:
+    def fetch_latest_published_release() -> dict[str, Any] | None:
         published = fetch_all_published_releases()
         if not published:
-            raise ModUpdaterError(f"No published releases found for GitHub repo {owner}/{repo}")
+            return None
         return published[0]
 
     def match_assets(rel: dict[str, Any], pat: str) -> list[dict[str, Any]]:
@@ -326,7 +599,14 @@ def resolve_github_mod(
         if tag:
             quoted_tag = urllib.parse.quote(tag, safe="")
             url = f"https://api.github.com/repos/{owner}/{repo}/releases/tags/{quoted_tag}"
-            release = client.get_json(url, headers=headers)
+            try:
+                release = client.get_json(url, headers=headers)
+            except urllib.error.HTTPError as exc:
+                if exc.code == 404 and not pattern:
+                    return resolve_via_git(
+                        note=f"No GitHub release found for tag {tag}; will clone repository and package as zip."
+                    )
+                raise
         elif include_prereleases:
             release = fetch_latest_published_release()
         else:
@@ -336,12 +616,20 @@ def resolve_github_mod(
             except urllib.error.HTTPError as exc:
                 if exc.code == 404:
                     release = fetch_latest_published_release()
-                    if release.get("prerelease"):
+                    if release is not None and release.get("prerelease"):
                         notes.append("No stable release found; using latest pre-release.")
                 else:
                     raise
 
-        assert release is not None
+        if release is None:
+            if pattern:
+                raise ModUpdaterError(
+                    f"No published releases found for GitHub repo {owner}/{repo} to match pattern {pattern!r}."
+                )
+            return resolve_via_git(
+                note="No GitHub releases found; will clone repository and package as zip."
+            )
+
         assets = release.get("assets") or []
 
         if pattern:
@@ -368,17 +656,21 @@ def resolve_github_mod(
                     f"No GitHub assets in {owner}/{repo} ({release.get('tag_name')}) matched pattern "
                     f"{pattern!r}. Latest release assets: {available}"
                 )
+            matched = _dedupe_versioned_assets(matched)
         else:
             if not assets:
-                raise ModUpdaterError(
-                    f"GitHub release {owner}/{repo} ({release.get('tag_name', '?')}) has no uploaded release assets."
+                return resolve_via_git(
+                    note=(
+                        f"GitHub release {release.get('tag_name', '?')} has no uploaded assets; "
+                        "will clone repository and package as zip."
+                    )
                 )
             archives = [
                 a
                 for a in assets
                 if Path(str(a.get("name", ""))).suffix.lower() in ARCHIVE_EXTENSIONS
             ]
-            matched = archives if archives else list(assets)
+            matched = _dedupe_versioned_assets(archives if archives else list(assets))
             if len(matched) > 1:
                 names = ", ".join(str(a.get("name", "")) for a in matched)
                 notes.append(
@@ -682,6 +974,7 @@ def update_mods(
     target_dir: Path,
     *,
     client: HttpClient | None = None,
+    git_client: GitClient | None = None,
     nexus_api_key: str | None = None,
     github_token: str | None = None,
     include_prereleases: bool = False,
@@ -694,6 +987,7 @@ def update_mods(
     """Resolve and download the latest versions of all mod entries into target_dir."""
     out = stream if stream is not None else sys.stdout
     http = client if client is not None else HttpClient()
+    git = git_client if git_client is not None else GitClient()
 
     if not dry_run:
         target_dir.mkdir(parents=True, exist_ok=True)
@@ -721,6 +1015,9 @@ def update_mods(
                     pattern=entry.pattern,
                     github_token=github_token,
                     include_prereleases=include_prereleases,
+                    tree_ref=info["tree_ref"],
+                    subpath=info["subpath"],
+                    git_client=git,
                 )
             else:
                 resolved = resolve_nexus_mod(
@@ -768,9 +1065,12 @@ def update_mods(
         )
 
         if dry_run:
-            file_list = ", ".join(
-                f"{rf.filename} ({format_size(rf.size_bytes)})" for rf in resolved.files
-            )
+            if resolved.provider == "github-git":
+                file_list = ", ".join(f"{rf.filename} (clone & zip)" for rf in resolved.files)
+            else:
+                file_list = ", ".join(
+                    f"{rf.filename} ({format_size(rf.size_bytes)})" for rf in resolved.files
+                )
             print(f"[WOULD GET]  {resolved.label} ({version_desc}) -> {file_list}", file=out)
             summary["downloaded"].append(
                 {
@@ -782,66 +1082,92 @@ def update_mods(
             )
             continue
 
-        # Prepare download URLs (for Nexus Mods, request download_link.json now)
-        try:
-            download_plan: list[tuple[RemoteFile, str]] = []
-            for rf in resolved.files:
-                if resolved.provider == "nexus":
-                    assert resolved.nexus_game and resolved.nexus_mod_id and resolved.nexus_file_id
-                    assert nexus_api_key and resolved.manual_url
-                    dl_url = fetch_nexus_download_url(
-                        http,
-                        game=resolved.nexus_game,
-                        mod_id=resolved.nexus_mod_id,
-                        file_id=resolved.nexus_file_id,
-                        nexus_api_key=nexus_api_key,
-                        manual_url=resolved.manual_url,
-                    )
-                else:
-                    assert rf.download_url is not None
-                    dl_url = rf.download_url
-                download_plan.append((rf, dl_url))
-        except NexusPremiumRequiredError as exc:
-            print(
-                f"[MANUAL]     {resolved.label} ({version_desc}) -> {resolved.files[0].filename}\n"
-                f"             {exc}\n"
-                f"             Download page: {exc.manual_url}",
-                file=out,
-            )
-            summary["manual"].append(
-                {
-                    "url": entry.url,
-                    "label": resolved.label,
-                    "version": resolved.version,
-                    "filename": resolved.files[0].filename,
-                    "manual_url": exc.manual_url,
-                }
-            )
-            if open_browser:
-                webbrowser.open(exc.manual_url)
-            continue
-        except ModUpdaterError as exc:
-            print(f"[ERROR]      {resolved.label}: {exc}", file=out)
-            summary["errors"].append({"url": entry.url, "error": str(exc)})
-            continue
-
-        # Download each file atomically
         downloaded_names: list[str] = []
         failed_download = False
-        for rf, dl_url in download_plan:
+
+        if resolved.provider == "github-git":
+            assert resolved.git_repo_url is not None
+            rf = resolved.files[0]
             dest_path = target_dir / rf.filename
             try:
-                written = http.download_file(dl_url, dest_path)
+                with tempfile.TemporaryDirectory(prefix="mod_clone_") as tmp_clone:
+                    clone_dir = Path(tmp_clone) / "repo"
+                    git.clone_repo(resolved.git_repo_url, clone_dir, ref=resolved.git_ref)
+                    src_dir = clone_dir / resolved.git_subpath if resolved.git_subpath else clone_dir
+                    if not src_dir.is_dir():
+                        raise ModUpdaterError(
+                            f"Subpath {resolved.git_subpath!r} not found in {resolved.git_repo_url}"
+                        )
+                    written = build_zip_from_directory(src_dir, dest_path)
             except ModUpdaterError as exc:
                 print(f"[ERROR]      {resolved.label} ({rf.filename}): {exc}", file=out)
                 summary["errors"].append({"url": entry.url, "error": str(exc)})
                 failed_download = True
-                break
-            downloaded_names.append(rf.filename)
-            print(
-                f"[DOWNLOADED] {resolved.label} ({version_desc}) -> {rf.filename} ({format_size(written)})",
-                file=out,
-            )
+            else:
+                downloaded_names.append(rf.filename)
+                print(
+                    f"[PACKAGED]   {resolved.label} ({version_desc}) -> {rf.filename} ({format_size(written)})",
+                    file=out,
+                )
+        else:
+            # Prepare download URLs (for Nexus Mods, request download_link.json now)
+            try:
+                download_plan: list[tuple[RemoteFile, str]] = []
+                for rf in resolved.files:
+                    if resolved.provider == "nexus":
+                        assert resolved.nexus_game and resolved.nexus_mod_id and resolved.nexus_file_id
+                        assert nexus_api_key and resolved.manual_url
+                        dl_url = fetch_nexus_download_url(
+                            http,
+                            game=resolved.nexus_game,
+                            mod_id=resolved.nexus_mod_id,
+                            file_id=resolved.nexus_file_id,
+                            nexus_api_key=nexus_api_key,
+                            manual_url=resolved.manual_url,
+                        )
+                    else:
+                        assert rf.download_url is not None
+                        dl_url = rf.download_url
+                    download_plan.append((rf, dl_url))
+            except NexusPremiumRequiredError as exc:
+                print(
+                    f"[MANUAL]     {resolved.label} ({version_desc}) -> {resolved.files[0].filename}\n"
+                    f"             {exc}\n"
+                    f"             Download page: {exc.manual_url}",
+                    file=out,
+                )
+                summary["manual"].append(
+                    {
+                        "url": entry.url,
+                        "label": resolved.label,
+                        "version": resolved.version,
+                        "filename": resolved.files[0].filename,
+                        "manual_url": exc.manual_url,
+                    }
+                )
+                if open_browser:
+                    webbrowser.open(exc.manual_url)
+                continue
+            except ModUpdaterError as exc:
+                print(f"[ERROR]      {resolved.label}: {exc}", file=out)
+                summary["errors"].append({"url": entry.url, "error": str(exc)})
+                continue
+
+            # Download each file atomically
+            for rf, dl_url in download_plan:
+                dest_path = target_dir / rf.filename
+                try:
+                    written = http.download_file(dl_url, dest_path)
+                except ModUpdaterError as exc:
+                    print(f"[ERROR]      {resolved.label} ({rf.filename}): {exc}", file=out)
+                    summary["errors"].append({"url": entry.url, "error": str(exc)})
+                    failed_download = True
+                    break
+                downloaded_names.append(rf.filename)
+                print(
+                    f"[DOWNLOADED] {resolved.label} ({version_desc}) -> {rf.filename} ({format_size(written)})",
+                    file=out,
+                )
 
         if failed_download:
             continue

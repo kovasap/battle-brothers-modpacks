@@ -4,7 +4,7 @@ Battle Brothers modpacks and tooling to keep them up to date.
 
 ## Updating Mods (`update_mods.py`)
 
-[update_mods.py](update_mods.py) downloads the latest versions of mods from GitHub releases and Nexus Mods into a target directory (e.g. `hardened/`), skips mods that are already up to date, and automatically removes superseded old archives when a mod updates.
+[update_mods.py](update_mods.py) downloads the latest versions of mods from GitHub releases and Nexus Mods into a target directory (e.g. `hardened/`), skips mods that are already up to date, and automatically removes superseded old archives when a mod updates. For GitHub repositories without release assets (or `/tree/<branch>/<subdir>` URLs pointing into a monorepo), it checks the latest commit via `git ls-remote`, shallow-clones the repo when updated, and packages the mod directory into a `.zip` automatically.
 
 ### Getting a Nexus Mods API Key
 

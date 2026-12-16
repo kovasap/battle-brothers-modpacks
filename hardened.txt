@@ -3,12 +3,12 @@
 # Usage:  NEXUS_API_KEY=... ./update_mods.py hardened hardened.txt
 
 # --- Frameworks & Libraries ---
-mod_hooks                               https://www.nexusmods.com/battlebrothers/mods/42
+mod_hooks                               https://github.com/jcsato/modding_script_hooks
 modern_hooks                            https://github.com/MSUTeam/Modern-Hooks
 msu                                     https://github.com/MSUTeam/MSU
-msu_launcher                            https://www.nexusmods.com/battlebrothers/mods/729
+msu_launcher                            https://github.com/MSUTeam/MSU-Launcher
 nested_tooltips                         https://github.com/MSUTeam/nested-tooltips
-stdlib                                  https://www.nexusmods.com/battlebrothers/mods/676
+stdlib                                  https://github.com/Suor/battle-brothers-stdlib
 dynamic_perks                           https://github.com/Battle-Modders/Dynamic-Perks-Framework
 dynamic_spawns                          https://github.com/Battle-Modders/Dynamic-Spawns-Framework
 item_tables                             https://github.com/Battle-Modders/Item-Tables-Framework
@@ -33,7 +33,7 @@ off_plus_reforged_patch                 https://github.com/jcsato/bbros_mod_patc
 sato_established_company_origin         https://github.com/jcsato/sato_established_company_mod
 sato_men_at_arms_origin                 https://github.com/jcsato/sato_men_at_arms_mod
 sato_rebalanced_vanilla_origins         https://github.com/jcsato/sato_rebalanced_vanilla_origins
-backgrounds_and_events                  https://www.nexusmods.com/battlebrothers/mods/769
+backgrounds_and_events                  https://github.com/Suor/battle-brothers-xbe
 leaders_origins                         https://www.nexusmods.com/battlebrothers/mods/614
 more_perk_trees                         https://www.nexusmods.com/battlebrothers/mods/880
 kdc_banner_collection                   https://www.nexusmods.com/battlebrothers/mods/920
@@ -41,21 +41,21 @@ more_weapon_skins                       https://www.nexusmods.com/battlebrothers
 
 # --- UI, QoL & Gameplay Tweaks ---
 bb_large_font                           https://www.nexusmods.com/battlebrothers/mods/182
-contract_colors                         https://www.nexusmods.com/battlebrothers/mods/619
+contract_colors                         https://github.com/Marbel/BBContractColors
 eimo                                    https://github.com/Enduriel/Battle-Brothers-EIMO
 accessibility                           https://www.nexusmods.com/battlebrothers/mods/611
 career_stats                            https://github.com/Enduriel/Career-Stats
-configurable_pause                      https://www.nexusmods.com/battlebrothers/mods/731  # hardened/ currently has 0.3.1-unofficial-vanilla-fix-2; official Nexus 731 v1.0.8+ fixes 1.5.2.2
+configurable_pause                      https://github.com/Enduriel/BB-Configurable-Pause
 ends_colored_rumors                     https://www.nexusmods.com/battlebrothers/mods/373
-extra_keybinds                          https://www.nexusmods.com/battlebrothers/mods/550
-fun_facts                               https://www.nexusmods.com/battlebrothers/mods/764
+extra_keybinds                          https://github.com/Enduriel/BB-Extra-Keybinds
+fun_facts                               https://github.com/Suor/battle-brothers-mods/tree/master/fun_facts
 item_spawner                            https://www.nexusmods.com/battlebrothers/mods/583
 location_browser                        https://www.nexusmods.com/battlebrothers/mods/706
 morale_check_log                        https://www.nexusmods.com/battlebrothers/mods/663
 more_save_slots                         https://www.nexusmods.com/battlebrothers/mods/389
 named_item_chance_on_enemy_locations    https://www.nexusmods.com/battlebrothers/mods/898
-perma_hackflow                          https://www.nexusmods.com/battlebrothers/mods/855
-plan_perks                              https://www.nexusmods.com/battlebrothers/mods/452
+perma_hackflow                          https://github.com/Suor/battle-brothers-mods/tree/master/perma
+plan_perks                              https://github.com/TaroEld/mod_plan_perks
 prepare_for_battle                      https://www.nexusmods.com/battlebrothers/mods/557
 removable_upgrades                      https://www.nexusmods.com/battlebrothers/mods/278
 streamlined_ui                          https://github.com/Enduriel/BB-Streamlined-UI

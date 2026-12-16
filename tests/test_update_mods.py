@@ -3,6 +3,7 @@ import json
 import tempfile
 import unittest
 import urllib.error
+import zipfile
 from email.message import Message
 from pathlib import Path
 from unittest import mock
@@ -56,6 +57,27 @@ class FakeHttpClient(um.HttpClient):
         return len(payload)
 
 
+class FakeGitClient(um.GitClient):
+    def __init__(self, commits: dict[tuple[str, str | None], str], tree_builder) -> None:
+        super().__init__(timeout=5.0)
+        self.commits = commits
+        self.tree_builder = tree_builder
+        self.ls_remote_calls: list[tuple[str, str | None]] = []
+        self.clone_calls: list[tuple[str, Path, str | None]] = []
+
+    def get_remote_commit(self, repo_url: str, ref: str | None = None) -> str:
+        self.ls_remote_calls.append((repo_url, ref))
+        key = (repo_url, ref)
+        if key not in self.commits:
+            raise AssertionError(f"Unexpected get_remote_commit: {key}")
+        return self.commits[key]
+
+    def clone_repo(self, repo_url: str, dest_dir: Path, ref: str | None = None) -> None:
+        self.clone_calls.append((repo_url, dest_dir, ref))
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        self.tree_builder(repo_url, dest_dir, ref)
+
+
 class ParsingTests(unittest.TestCase):
     def test_parse_mod_list_lines(self) -> None:
         lines = [
@@ -107,6 +129,17 @@ class ParsingTests(unittest.TestCase):
             provider, info = um.parse_mod_url(url)
             self.assertEqual(provider, "github")
             self.assertEqual((info["owner"], info["repo"], info["tag"]), expected)
+
+    def test_parse_github_tree_urls(self) -> None:
+        provider, info = um.parse_mod_url("https://github.com/Suor/battle-brothers-mods/tree/master/fun_facts")
+        self.assertEqual(provider, "github")
+        self.assertEqual(info["owner"], "Suor")
+        self.assertEqual(info["repo"], "battle-brothers-mods")
+        self.assertEqual(info["tree_ref"], "master")
+        self.assertEqual(info["subpath"], "fun_facts")
+
+        with self.assertRaises(um.ModUpdaterError):
+            um.parse_mod_url("https://github.com/Suor/battle-brothers-mods/tree/master/../secret")
 
     def test_parse_nexus_urls(self) -> None:
         cases = [
@@ -304,6 +337,140 @@ class GitHubUpdateTests(unittest.TestCase):
             self.assertEqual(len(s["downloaded"]), 1)
             self.assertEqual(len(s["errors"]), 0)
             self.assertTrue((target / "off_plus_reforged_patch_1.5.zip").is_file())
+
+    def test_github_dedupes_multiple_versions_in_same_release(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "mods"
+            entry = um.ModEntry(
+                "https://github.com/jcsato/bbros_mod_patches",
+                "off_plus_reforged_patch*.zip",
+            )
+            client = FakeHttpClient(
+                json_responses={
+                    "https://api.github.com/repos/jcsato/bbros_mod_patches/releases/latest": {
+                        "id": 10,
+                        "draft": False,
+                        "prerelease": False,
+                        "tag_name": "v1.0",
+                        "assets": [
+                            {
+                                "id": 1,
+                                "name": "off_plus_reforged_patch_1.2.zip",
+                                "size": 3,
+                                "updated_at": "2026-01-01T00:00:00Z",
+                                "browser_download_url": "https://cdn.test/1.2.zip",
+                            },
+                            {
+                                "id": 2,
+                                "name": "off_plus_reforged_patch_1.5.zip",
+                                "size": 3,
+                                "updated_at": "2026-05-01T00:00:00Z",
+                                "browser_download_url": "https://cdn.test/1.5.zip",
+                            },
+                            {
+                                "id": 3,
+                                "name": "off_plus_reforged_patch_1.10.zip",
+                                "size": 4,
+                                "updated_at": "2026-06-01T00:00:00Z",
+                                "browser_download_url": "https://cdn.test/1.10.zip",
+                            },
+                        ],
+                    }
+                },
+                downloads={"https://cdn.test/1.10.zip": b"v110"},
+            )
+            s = um.update_mods([entry], target, client=client, stream=io.StringIO())
+            self.assertEqual(len(s["downloaded"]), 1)
+            self.assertEqual(s["downloaded"][0]["files"], ["off_plus_reforged_patch_1.10.zip"])
+            self.assertTrue((target / "off_plus_reforged_patch_1.10.zip").is_file())
+            self.assertFalse((target / "off_plus_reforged_patch_1.2.zip").exists())
+            self.assertFalse((target / "off_plus_reforged_patch_1.5.zip").exists())
+
+    def test_github_no_releases_falls_back_to_git_clone_and_updates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "mods"
+            entry = um.ModEntry("https://github.com/Enduriel/Career-Stats")
+            repo_url = "https://github.com/Enduriel/Career-Stats.git"
+
+            def populate(url: str, dest: Path, ref: str | None) -> None:
+                (dest / ".git").mkdir()
+                (dest / ".git" / "HEAD").write_text("ref: refs/heads/master\n")
+                (dest / "README.md").write_text("readme")
+                (dest / "Career Stats.sublime-project").write_text("{}")
+                (dest / "scripts" / "!mods_preload").mkdir(parents=True)
+                (dest / "scripts" / "!mods_preload" / "mod_career_stats.nut").write_text("// mod")
+                (dest / "career_stats").mkdir()
+                (dest / "career_stats" / "main.nut").write_text("// main")
+
+            http = FakeHttpClient(
+                json_responses={
+                    "https://api.github.com/repos/Enduriel/Career-Stats/releases/latest": {
+                        "id": 1,
+                        "tag_name": "1.0.1",
+                        "assets": [],
+                    }
+                }
+            )
+            git1 = FakeGitClient({(repo_url, None): "aaaaaaa111111111111111111111111111111111"}, populate)
+            s1 = um.update_mods([entry], target, client=http, git_client=git1, stream=io.StringIO())
+            self.assertEqual(len(s1["downloaded"]), 1)
+            self.assertEqual(len(s1["errors"]), 0)
+            zip1 = target / "Career-Stats-aaaaaaa.zip"
+            self.assertTrue(zip1.is_file())
+            with zipfile.ZipFile(zip1) as zf:
+                self.assertEqual(
+                    zf.namelist(),
+                    ["career_stats/main.nut", "scripts/!mods_preload/mod_career_stats.nut"],
+                )
+
+            # Second run with same commit SHA -> up-to-date, no clone!
+            git1_again = FakeGitClient({(repo_url, None): "aaaaaaa111111111111111111111111111111111"}, populate)
+            s2 = um.update_mods([entry], target, client=http, git_client=git1_again, stream=io.StringIO())
+            self.assertEqual(len(s2["up_to_date"]), 1)
+            self.assertEqual(len(git1_again.clone_calls), 0)
+
+            # Third run with new commit SHA -> clones, zips, and removes old zip
+            git2 = FakeGitClient({(repo_url, None): "bbbbbbb222222222222222222222222222222222"}, populate)
+            s3 = um.update_mods([entry], target, client=http, git_client=git2, stream=io.StringIO())
+            self.assertEqual(len(s3["downloaded"]), 1)
+            self.assertEqual(s3["removed_old"], ["Career-Stats-aaaaaaa.zip"])
+            self.assertFalse(zip1.exists())
+            self.assertTrue((target / "Career-Stats-bbbbbbb.zip").is_file())
+
+    def test_github_tree_subpath_uses_makefile_sources_and_dry_run_skips_clone(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "mods"
+            entry = um.ModEntry("https://github.com/Suor/battle-brothers-mods/tree/master/fun_facts")
+            repo_url = "https://github.com/Suor/battle-brothers-mods.git"
+
+            def populate(url: str, dest: Path, ref: str | None) -> None:
+                sub = dest / "fun_facts"
+                (sub / "scripts").mkdir(parents=True)
+                (sub / "scripts" / "mod.nut").write_text("// mod")
+                (sub / "fun_facts").mkdir()
+                (sub / "fun_facts" / "core.nut").write_text("// core")
+                (sub / "tales").mkdir()
+                (sub / "tales" / "notes.txt").write_text("ignored")
+                (sub / "test.nut").write_text("ignored")
+                (sub / "Makefile").write_text("MOD_NAME = fun_facts\nSOURCES = fun_facts scripts\n")
+
+            # No GitHub Releases API calls should be made for /tree/ URLs
+            http = FakeHttpClient(json_responses={})
+            git = FakeGitClient({(repo_url, "master"): "1234567890abcdef1234567890abcdef12345678"}, populate)
+
+            # Dry run checks commit SHA without cloning
+            s_dry = um.update_mods([entry], target, client=http, git_client=git, dry_run=True, stream=io.StringIO())
+            self.assertEqual(len(s_dry["downloaded"]), 1)
+            self.assertEqual(len(git.clone_calls), 0)
+
+            # Real run clones and packages only Makefile SOURCES
+            s = um.update_mods([entry], target, client=http, git_client=git, stream=io.StringIO())
+            self.assertEqual(len(s["downloaded"]), 1)
+            self.assertEqual(len(s["errors"]), 0)
+            out_zip = target / "fun_facts-1234567.zip"
+            self.assertTrue(out_zip.is_file())
+            with zipfile.ZipFile(out_zip) as zf:
+                self.assertEqual(zf.namelist(), ["fun_facts/core.nut", "scripts/mod.nut"])
 
 
 class NexusUpdateTests(unittest.TestCase):
