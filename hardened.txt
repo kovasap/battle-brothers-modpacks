@@ -1,0 +1,76 @@
+# Mod list for hardened/
+# Format: <mod_name> <url> [glob_pattern]
+# Usage:  NEXUS_API_KEY=... ./update_mods.py hardened hardened.txt
+
+# --- Frameworks & Libraries ---
+mod_hooks                               https://www.nexusmods.com/battlebrothers/mods/42
+modern_hooks                            https://github.com/MSUTeam/Modern-Hooks
+msu                                     https://github.com/MSUTeam/MSU
+msu_launcher                            https://www.nexusmods.com/battlebrothers/mods/729
+nested_tooltips                         https://github.com/MSUTeam/nested-tooltips
+stdlib                                  https://www.nexusmods.com/battlebrothers/mods/676
+dynamic_perks                           https://github.com/Battle-Modders/Dynamic-Perks-Framework
+dynamic_spawns                          https://github.com/Battle-Modders/Dynamic-Spawns-Framework
+item_tables                             https://github.com/Battle-Modders/Item-Tables-Framework
+modular_vanilla                         https://github.com/Battle-Modders/mod_modular_vanilla
+stack_based_skills                      https://github.com/Battle-Modders/stack-based-skills
+unified_perk_descriptions               https://github.com/Battle-Modders/Unified-Perk-Descriptions
+
+# --- Reforged & Hardened Overhauls ---
+reforged_core                           https://github.com/Battle-Modders/mod-reforged
+reforged_assets                         https://github.com/Battle-Modders/mod_reforged_assets
+hardened                                https://github.com/Darxo/Hardened
+crock_pot                               https://github.com/Darxo/Crock_Pot
+mirrored_items                          https://github.com/Darxo/Mirrored-Items
+time_stone                              https://github.com/Darxo/Time-Stone
+unrecognized_ui                         https://github.com/Darxo/unrecognized-ui
+line_of_sight_fix                       https://github.com/Darxo/Line-of-Sight-Fix
+
+# --- Content, Origins, Backgrounds & Patches ---
+blazing_deserts_plus                    https://github.com/jcsato/blazing_deserts_plus
+of_flesh_and_faith_plus                 https://github.com/jcsato/of_flesh_and_faith_plus
+off_plus_reforged_patch                 https://github.com/jcsato/bbros_mod_patches  off_plus_reforged_patch*.zip
+sato_established_company_origin         https://github.com/jcsato/sato_established_company_mod
+sato_men_at_arms_origin                 https://github.com/jcsato/sato_men_at_arms_mod
+sato_rebalanced_vanilla_origins         https://github.com/jcsato/sato_rebalanced_vanilla_origins
+backgrounds_and_events                  https://www.nexusmods.com/battlebrothers/mods/769
+leaders_origins                         https://www.nexusmods.com/battlebrothers/mods/614
+more_perk_trees                         https://www.nexusmods.com/battlebrothers/mods/880
+kdc_banner_collection                   https://www.nexusmods.com/battlebrothers/mods/920
+more_weapon_skins                       https://www.nexusmods.com/battlebrothers/mods/726
+
+# --- UI, QoL & Gameplay Tweaks ---
+bb_large_font                           https://www.nexusmods.com/battlebrothers/mods/182
+contract_colors                         https://www.nexusmods.com/battlebrothers/mods/619
+eimo                                    https://github.com/Enduriel/Battle-Brothers-EIMO
+accessibility                           https://www.nexusmods.com/battlebrothers/mods/611
+career_stats                            https://github.com/Enduriel/Career-Stats
+configurable_pause                      https://www.nexusmods.com/battlebrothers/mods/731  # hardened/ currently has 0.3.1-unofficial-vanilla-fix-2; official Nexus 731 v1.0.8+ fixes 1.5.2.2
+ends_colored_rumors                     https://www.nexusmods.com/battlebrothers/mods/373
+extra_keybinds                          https://www.nexusmods.com/battlebrothers/mods/550
+fun_facts                               https://www.nexusmods.com/battlebrothers/mods/764
+item_spawner                            https://www.nexusmods.com/battlebrothers/mods/583
+location_browser                        https://www.nexusmods.com/battlebrothers/mods/706
+morale_check_log                        https://www.nexusmods.com/battlebrothers/mods/663
+more_save_slots                         https://www.nexusmods.com/battlebrothers/mods/389
+named_item_chance_on_enemy_locations    https://www.nexusmods.com/battlebrothers/mods/898
+perma_hackflow                          https://www.nexusmods.com/battlebrothers/mods/855
+plan_perks                              https://www.nexusmods.com/battlebrothers/mods/452
+prepare_for_battle                      https://www.nexusmods.com/battlebrothers/mods/557
+removable_upgrades                      https://www.nexusmods.com/battlebrothers/mods/278
+streamlined_ui                          https://github.com/Enduriel/BB-Streamlined-UI
+turn_it_in                              https://www.nexusmods.com/battlebrothers/mods/347
+turn_order_numbers                      https://www.nexusmods.com/battlebrothers/mods/585
+vision_radius                           https://www.nexusmods.com/battlebrothers/mods/487
+weapon_maths                            https://www.nexusmods.com/battlebrothers/mods/559
+named_item_stats                        https://www.nexusmods.com/battlebrothers/mods/850
+
+# --- Personal / Non-Nexus/GitHub-Hosted Mods (fill in or keep manually) ---
+balanced_backgrounds                  https://github.com/kovasap/mod_balanced_backgrounds
+learning_weapons                      https://github.com/kovasap/mod_learning_weapons
+qol_collection                        https://github.com/kovasap/mod_qol_collection
+reforged_universal_perks              https://github.com/kovasap/mod_reforged_universal_perks
+supportive_bros                       https://github.com/kovasap/mod_supportive_bros
+crafting_expansion_reforged           https://github.com/Sile735/mod_crafting_expansion_reforged
+
+# bd_plus_reforged_patch                <no public GitHub/Nexus page found: mod_bd_plus_reforged_patch_1.0.0.zip>
