@@ -34,8 +34,8 @@ sato_established_company_origin         https://github.com/jcsato/sato_establish
 sato_men_at_arms_origin                 https://github.com/jcsato/sato_men_at_arms_mod
 sato_rebalanced_vanilla_origins         https://github.com/jcsato/sato_rebalanced_vanilla_origins
 backgrounds_and_events                  https://github.com/Suor/battle-brothers-xbe
-leaders_origins                         https://www.nexusmods.com/battlebrothers/mods/614
-more_perk_trees                         https://www.nexusmods.com/battlebrothers/mods/880
+# leaders_origins                         https://www.nexusmods.com/battlebrothers/mods/614
+# more_perk_trees                         https://www.nexusmods.com/battlebrothers/mods/880
 kdc_banner_collection                   https://www.nexusmods.com/battlebrothers/mods/920
 more_weapon_skins                       https://www.nexusmods.com/battlebrothers/mods/726
 
@@ -49,9 +49,9 @@ configurable_pause                      https://github.com/Enduriel/BB-Configura
 ends_colored_rumors                     https://www.nexusmods.com/battlebrothers/mods/373
 extra_keybinds                          https://github.com/Enduriel/BB-Extra-Keybinds
 fun_facts                               https://github.com/Suor/battle-brothers-mods/tree/master/fun_facts
-item_spawner                            https://www.nexusmods.com/battlebrothers/mods/583
+# item_spawner                            https://www.nexusmods.com/battlebrothers/mods/583
 location_browser                        https://www.nexusmods.com/battlebrothers/mods/706
-morale_check_log                        https://www.nexusmods.com/battlebrothers/mods/663
+# morale_check_log                        https://www.nexusmods.com/battlebrothers/mods/663
 more_save_slots                         https://www.nexusmods.com/battlebrothers/mods/389
 named_item_chance_on_enemy_locations    https://www.nexusmods.com/battlebrothers/mods/898
 perma_hackflow                          https://github.com/Suor/battle-brothers-mods/tree/master/perma
@@ -60,7 +60,7 @@ prepare_for_battle                      https://www.nexusmods.com/battlebrothers
 removable_upgrades                      https://www.nexusmods.com/battlebrothers/mods/278
 streamlined_ui                          https://github.com/Enduriel/BB-Streamlined-UI
 turn_it_in                              https://www.nexusmods.com/battlebrothers/mods/347
-turn_order_numbers                      https://www.nexusmods.com/battlebrothers/mods/585
+# turn_order_numbers                      https://www.nexusmods.com/battlebrothers/mods/585
 vision_radius                           https://www.nexusmods.com/battlebrothers/mods/487
 weapon_maths                            https://www.nexusmods.com/battlebrothers/mods/559
 named_item_stats                        https://www.nexusmods.com/battlebrothers/mods/850
