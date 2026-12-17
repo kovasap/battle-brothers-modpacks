@@ -64,6 +64,7 @@ turn_order_numbers                      https://www.nexusmods.com/battlebrothers
 vision_radius                           https://www.nexusmods.com/battlebrothers/mods/487
 weapon_maths                            https://www.nexusmods.com/battlebrothers/mods/559
 named_item_stats                        https://www.nexusmods.com/battlebrothers/mods/850
+mod_compact_combat_log                  https://github.com/Sile735/mod_compact_combat_log
 
 # --- Personal / Non-Nexus/GitHub-Hosted Mods (fill in or keep manually) ---
 balanced_backgrounds                  https://github.com/kovasap/mod_balanced_backgrounds
