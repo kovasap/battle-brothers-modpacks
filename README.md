@@ -2,9 +2,23 @@
 
 Battle Brothers modpacks and tooling to keep them up to date.
 
+## Quick Start
+
+Using this modpack system takes 3 steps:
+
+1. **Write (or edit) your mod list `.txt` file** — list each mod on its own line as `<mod_name> <url> [glob_pattern]` (see [hardened.txt](hardened.txt) for an example).
+2. **Run [update_mods.py](update_mods.py)** — downloads/updates the latest mod archives into a modpack folder:
+   ```bash
+   ./update_mods.py hardened-autogen hardened.txt
+   ```
+3. **Run [install.sh](install.sh)** — auto-detects your Battle Brothers `data/` directory from Steam and installs the modpack:
+   ```bash
+   ./install.sh hardened-autogen
+   ```
+
 ## Updating Mods (`update_mods.py`)
 
-[update_mods.py](update_mods.py) downloads the latest versions of mods from GitHub releases and Nexus Mods into a target directory (e.g. `hardened/`), skips mods that are already up to date, and automatically removes superseded old archives when a mod updates. For GitHub repositories without release assets (or `/tree/<branch>/<subdir>` URLs pointing into a monorepo), it checks the latest commit via `git ls-remote`, shallow-clones the repo when updated, and packages the mod directory into a `.zip` automatically.
+[update_mods.py](update_mods.py) downloads the latest versions of mods from GitHub releases and Nexus Mods into a target directory (e.g. `hardened-autogen/`), skips mods that are already up to date, and automatically removes superseded old archives when a mod updates. For GitHub repositories without release assets (or `/tree/<branch>/<subdir>` URLs pointing into a monorepo), it checks the latest commit via `git ls-remote`, shallow-clones the repo when updated, and packages the mod directory into a `.zip` automatically.
 
 ### Getting a Nexus Mods API Key
 
@@ -32,16 +46,16 @@ export GITHUB_TOKEN="$(gh auth token)"
 
 ```bash
 # Preview which mods would be downloaded or updated without changing any files
-./update_mods.py hardened hardened.txt --dry-run
+./update_mods.py hardened-autogen hardened.txt --dry-run
 
-# Download/update all mods listed in hardened.txt into hardened/
-./update_mods.py hardened hardened.txt
+# Download/update all mods listed in hardened.txt into hardened-autogen/
+./update_mods.py hardened-autogen hardened.txt
 
 # Open manual download pages automatically for outdated Nexus mods (free accounts)
-./update_mods.py hardened hardened.txt --open-browser
+./update_mods.py hardened-autogen hardened.txt --open-browser
 
 # Download a single mod directly without a list file
-./update_mods.py hardened --url https://github.com/MSUTeam/MSU
+./update_mods.py hardened-autogen --url https://github.com/MSUTeam/MSU
 ```
 
 Useful flags:
@@ -72,5 +86,9 @@ stdlib                   https://www.nexusmods.com/battlebrothers/mods/676
 ## Installing to Battle Brothers
 
 ```bash
+# Auto-detects Battle Brothers via Steam's libraryfolders.vdf (defaults to hardened-autogen/)
 ./install.sh
+
+# Or specify a different modpack folder and/or override the install path
+BBROS_INSTALL_DIR="/path/to/Battle Brothers/data" ./install.sh base-reforged
 ```

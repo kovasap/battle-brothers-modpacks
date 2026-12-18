@@ -38,6 +38,7 @@ backgrounds_and_events                  https://github.com/Suor/battle-brothers-
 # more_perk_trees                         https://www.nexusmods.com/battlebrothers/mods/880
 kdc_banner_collection                   https://www.nexusmods.com/battlebrothers/mods/920
 more_weapon_skins                       https://www.nexusmods.com/battlebrothers/mods/726
+more_famed_weapons                      https://github.com/Sile735/mod_famed_weapons
 
 # --- UI, QoL & Gameplay Tweaks ---
 bb_large_font                           https://www.nexusmods.com/battlebrothers/mods/182
